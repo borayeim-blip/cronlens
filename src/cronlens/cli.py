@@ -106,8 +106,11 @@ def parse_start(text: str) -> datetime:
     # Explicit UTC only: date and minute required; seconds/fractions optional.
     if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]{1,6})?)?(?:Z|\+00:00)", text):
         raise CronError("start must be ISO 8601 UTC, e.g. 2027-01-01T00:00:00Z")
+    # Python 3.10 accepts only 3 or 6 fractional digits in fromisoformat.
+    # The validated grammar allows 1–6; right-pad to exact microseconds.
+    normalized = re.sub(r"\.([0-9]{1,6})", lambda m: "." + m.group(1).ljust(6, "0"), text)
     try:
-        return datetime.fromisoformat(text.replace("Z", "+00:00"))
+        return datetime.fromisoformat(normalized.replace("Z", "+00:00"))
     except ValueError as exc:
         raise CronError("invalid UTC date or time") from exc
 
