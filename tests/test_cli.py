@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 import io
 import json
 import unittest
+from unittest.mock import patch
 
 from cronlens.cli import CronError, MAX_DAYS, main, next_matches, parse, parse_start, iso
 
@@ -33,6 +34,30 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(parse_start("2027-01-01T12:34Z").tzinfo, timezone.utc)
         self.assertEqual(iso(parse_start("2027-01-01T12:34:56+00:00")), "2027-01-01T12:34:56Z")
         for bad in ("2027-01-01", "2027-01-01T00:00", "2027-01-01T00:00+07:00", "2027-02-29T00:00Z", "2027-01-01T00:00:60Z"):
+            with self.subTest(bad=bad), self.assertRaises(CronError):
+                parse_start(bad)
+
+
+    def test_fractional_start_all_lengths(self):
+        for fraction in ("1", "12", "123", "1234", "12345", "123456", "000001"):
+            for suffix in ("Z", "+00:00"):
+                with self.subTest(fraction=fraction, suffix=suffix):
+                    timestamp = parse_start(f"2027-01-01T12:34:56.{fraction}{suffix}")
+                    self.assertEqual(timestamp.microsecond, int(fraction.ljust(6, "0")))
+                    self.assertEqual(timestamp.tzinfo, timezone.utc)
+
+    def test_fraction_normalized_for_python310(self):
+        # Assert the exact input passed to the Python 3.10-compatible parser.
+        with patch("cronlens.cli.datetime") as parser:
+            parser.fromisoformat.return_value = datetime(2027, 12, 31, 23, 59, 59, 990000, timezone.utc)
+            self.assertEqual(parse_start("2027-12-31T23:59:59.99Z").microsecond, 990000)
+            parser.fromisoformat.assert_called_once_with("2027-12-31T23:59:59.990000+00:00")
+
+    def test_invalid_fractional_start(self):
+        for bad in ("2027-01-01T12:34:56.Z", "2027-01-01T12:34:56.1234567Z",
+                    "2027-01-01T12:34.12Z", "2027-01-01T12:34:56.١Z",
+                    "2027-01-01T12:34:56,1Z", "2027-01-01T12:34:56.1+01:00",
+                    "2027-01-01T12:34:60.1Z", "2027-01-01T24:00:00.1Z"):
             with self.subTest(bad=bad), self.assertRaises(CronError):
                 parse_start(bad)
 
